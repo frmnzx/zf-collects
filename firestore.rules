@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==================== HELPER FUNCTIONS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return request.auth != null && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwnerOf(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidHttpUrl(val) {
+      return val is string && (val == '' || val.matches('^https?://.*'));
+    }
+
+    // ==================== INTERNAL RATE LIMIT STORE (ADMIN SDK ONLY) ====================
+    match /_rate_limits/{keyHash} {
+      allow read, write: if false;
+    }
+
+    // ==================== ADMIN REGISTRY (CONSOLE / ADMIN SDK ONLY) ====================
+    match /admins/{uid} {
+      allow get: if isOwnerOf(uid) || isAdmin();
+      allow list, write: if false;
+    }
+
+    // ==================== USERNAME REGISTRY (BACKEND ADMIN SDK ONLY) ====================
+    match /username_registry/{normalizedUsername} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list, create, update, delete: if false;
+    }
+
+    // ==================== USERS & WISHLIST (BERBASIS UID) ====================
+    match /users/{uid} {
+      allow get: if isOwnerOf(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if false; // Dibuat secara atomik oleh backend register-user
+      allow update: if isAdmin() || (
+        isOwnerOf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wishlist', 'history', 'verificationReminderDismissed', 'email', 'updatedAt'])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.normalizedUsername == resource.data.normalizedUsername
+        && request.resource.data.emailVerified == resource.data.emailVerified
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ==================== KATALOG KONTEN (ADMIN ONLY WRITE) ====================
+    match /content/{itemId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasAll(['name', 'category', 'type', 'url'])
+        && isNonEmptyString(request.resource.data.name, 140)
+        && isNonEmptyString(request.resource.data.category, 60)
+        && isNonEmptyString(request.resource.data.type, 60)
+        && isValidHttpUrl(request.resource.data.url);
+      allow delete: if isAdmin();
+    }
+
+    // ==================== DOWNLOAD COUNTER (SERVER-ONLY WRITE VIA NETLIFY FUNCTION) ====================
+    match /dlcounts/{itemId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ==================== RATING (AGREGASI SERVER-ONLY, PER-USER PRIVAT) ====================
+    match /ratings/{itemId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /user_ratings/{uid} {
+        allow read: if isOwnerOf(uid) || isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // ==================== KOMENTAR, LIKE & REAKSI (PER-USER) ====================
+    match /comments/{commentId} {
+      allow read: if true;
+      allow create: if (isVerifiedUser() || isAdmin())
+        && request.resource.data.uid == request.auth.uid
+        && isNonEmptyString(request.resource.data.itemId, 120)
+        && isNonEmptyString(request.resource.data.text, 600);
+      allow update: if isAdmin() || (
+        isVerifiedUser()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])
+      );
+      allow delete: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      match /likes/{uid} {
+        allow read: if true;
+        allow create, delete: if isOwnerOf(uid) && (isVerifiedUser() || isAdmin());
+      }
+    }
+
+    match /comment_reactions/{docId} {
+      allow read: if true;
+      allow create, update: if (isVerifiedUser() || isAdmin())
+        && request.resource.data.uid == request.auth.uid
+        && docId == request.resource.data.commentId + '_' + request.auth.uid
+        && isNonEmptyString(request.resource.data.itemId, 120)
+        && isNonEmptyString(request.resource.data.commentId, 120)
+        && isNonEmptyString(request.resource.data.emoji, 12);
+      allow delete: if isAdmin() || ((isVerifiedUser() || isAdmin()) && resource.data.uid == request.auth.uid);
+    }
+
+    // ==================== REQUEST & VOTING (VOTER UID PRIVAT) ====================
+    match /requests/{reqId} {
+      allow read: if true;
+      allow create: if (isVerifiedUser() || isAdmin())
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.pinned == false
+        && request.resource.data.votes == 0
+        && isNonEmptyString(request.resource.data.name, 140);
+      allow update: if isAdmin() || (
+        isVerifiedUser()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'desc', 'updatedAt'])
+      );
+      allow delete: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      match /voters/{uid} {
+        allow get: if isOwnerOf(uid) || isAdmin();
+        allow list, write: if false;
+      }
+    }
+
+    // ==================== PROFIL ADMIN & PENGATURAN (ADMIN ONLY WRITE) ====================
+    match /profile/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ==================== FILEVAULT (ADMIN ONLY READ & WRITE) ====================
+    match /vault/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ==================== DEFAULT DENY ====================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

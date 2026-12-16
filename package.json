@@ -1,0 +1,8 @@
+{
+  "name": "zf-collection-pwa",
+  "version": "2.3.0",
+  "private": true,
+  "dependencies": {
+    "firebase-admin": "^12.0.0"
+  }
+}

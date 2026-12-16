@@ -1,0 +1,39 @@
+{
+  "name": "ZF Collection Templates",
+  "short_name": "ZFcs",
+  "description": "ZF Collection Templates - Platform koleksi aset & template Minecraft gratis (Model 3D, Animasi, World, Render, dan Tekstur).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0B0D",
+  "theme_color": "#0B0B0D",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": [
+    "entertainment",
+    "games",
+    "graphics",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
